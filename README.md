@@ -1,40 +1,46 @@
 # linux_injector
 
-A simple ptrace-less shared library injector for x64 Linux.
+A simple ptrace-less shared library injector for Linux (`x86_64` and `aarch64`).
+
+## Building
+
+```sh
+cargo build --release
+```
+
+Cross-compiling for `aarch64` (using `rust-lld` with musl):
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+RUSTFLAGS="-C linker=rust-lld" cargo build --release --target aarch64-unknown-linux-musl
+```
 
 ## Usage
 
-`linux_injector <mode> <pid> <file>`
+```
+linux_injector [OPTIONS] <COMMAND>
+```
 
-**mode**
+Subcommands:
 
-1. normal dlopen
-2. memfd + dlopen (for injecting into containers)
-3. raw shellcode
+- `dlopen <pid> <path>` — call `dlopen()` on a path visible to the target process (absolute path recommended, since the target's `LD_LIBRARY_PATH` is used otherwise).
+- `memfd <pid> <file>` — copy a host shared library into a `memfd_create` descriptor inside the target process and `dlopen()` it.
+- `shellcode <pid> <file>` — map and invoke raw position-independent shellcode in the target process. It runs on a hijacked thread at a 16-byte aligned address; place hooks or spawn a thread, then return.
 
-**pid**
+Options:
 
-Target process id. Must have ptrace rights to it (required for accessing `/proc/$pid/mem`). Not ptraced, so another process can freely ptrace it.
+- `--symbol <NAME>` — exported libc function to temporarily hijack (default: `malloc`). Must be called frequently, finish within `--settle-ms`, and have a body larger than the stage 1 stub (84 bytes on `x86_64`, 288 bytes on `aarch64`; single-instruction tail-call thunks such as musl's `malloc` wrapper are followed automatically).
+- `--mailbox <NAME>` — exported writable 8-byte libc variable used temporarily as a spinlock/mailbox (default: `timezone`).
+- `--settle-ms <MS>` — milliseconds to wait for in-flight calls to drain when patching code (default: `100`).
+- `--timeout-ms <MS>` — optional timeout while waiting for the hijacked function to run.
 
-**file**
-
-For mode 1: Module to inject, will be `dlopen`ed in the remote process. Should probably be a full path, because the remote LD_LIBRARY_PATH is used otherwise for resolution.
-
-For mode 2: Module to inject, will be `dlopen`ed in the remote process from a memfd, where the content will be copied.
-
-For mode 3: Raw shellcode to inject. You will be mapped at a 16-aligned address, and start execution on a random hijacked thread. Place hooks or create a thread, then return.
-
-## Modification
-
-For control flow hijacking, this program needs a hijacking candidate. The code presented here uses `malloc`, this can be changed by editing `FUN_NAME` and recompiling. Make sure the hooked function can run under 100ms, so that it won't be overwritten while it executes. This means calls like `sleep` or `wait` are bad candidates for the initial shellcode. The function in question also needs to be more than `0x50` long for the shellcode not to overwrite other functions.
+The loader must have ptrace permissions for `<pid>` (required by the kernel to open `/proc/<pid>/mem`), though it never calls `ptrace`.
 
 ## Supported platforms
 
-Glibc and musl are supported for the both the target and the source process. The target process can be running in a container, and can use a different libc. Modes 2 and 3 will not require any paths accessible to the target process.
-
-Mode 2 requires Linux 3.17.
-
-Tested on Oracle Linux 7 (mode 2 not supported), Fedora 37, and Alpine Linux 3.17
+- Architectures: `x86_64` and `aarch64` Linux (same-arch loader and target).
+- Libc: glibc and musl are supported for both the loader and the target process, including across container boundaries with mismatched libcs.
+- `memfd` mode requires Linux 3.17+.
 
 ## License
 

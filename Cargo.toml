@@ -1,0 +1,11 @@
+[package]
+name = "linux_injector"
+version = "0.2.0"
+edition = "2024"
+description = "A simple ptrace-less shared library injector for Linux. (x86_64 and aarch64)"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+rustix = { version = "1.1", features = ["fs", "param"] }
+thiserror = "2.0"
+zerocopy = { version = "0.8", features = ["derive"] }
